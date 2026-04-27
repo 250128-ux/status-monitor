@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Монитор статусов</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+        body { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; background: white; border-radius: 24px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+        .header { background: #1e293b; color: white; padding: 24px; text-align: center; }
+        .header h1 { font-size: 28px; margin-bottom: 8px; }
+        .header p { opacity: 0.8; font-size: 14px; }
+        .status-list { padding: 20px; }
+        .user-card { background: #f8fafc; border-radius: 16px; padding: 16px 20px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; transition: all 0.3s ease; border: 1px solid #e2e8f0; }
+        .user-card:hover { transform: translateX(4px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        .user-info { display: flex; align-items: center; gap: 12px; }
+        .avatar { width: 48px; height: 48px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 20px; }
+        .username { font-weight: 600; font-size: 18px; color: #1e293b; }
+        .status-badge { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 40px; background: white; font-size: 14px; font-weight: 500; }
+        .status-online { color: #22c55e; }
+        .status-offline { color: #94a3b8; }
+        .status-dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+        button { background: none; border: none; cursor: pointer; padding: 8px 20px; border-radius: 40px; font-weight: 600; font-size: 14px; transition: all 0.2s ease; }
+        .btn-online { background: #22c55e; color: white; }
+        .btn-online:hover { background: #16a34a; transform: scale(1.02); }
+        .btn-offline { background: #94a3b8; color: white; }
+        .btn-offline:hover { background: #64748b; transform: scale(1.02); }
+        .loading { text-align: center; padding: 40px; color: #64748b; }
+        .current-user-badge { background: #e0e7ff; color: #4f46e5; font-size: 12px; padding: 2px 10px; border-radius: 20px; margin-left: 10px; }
+        .realtime-badge { background: #22c55e; color: white; font-size: 12px; padding: 4px 12px; border-radius: 20px; display: inline-block; animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📊 Монитор статусов</h1>
+            <p>В реальном времени</p>
+            <div style="margin-top: 12px;"><span class="realtime-badge">🔴 LIVE синхронизация</span></div>
+        </div>
+        <div class="status-list" id="usersList"><div class="loading">Загрузка пользователей...</div></div>
+    </div>
+
+    <script>
+        // ========== ВАШИ ДАННЫЕ (ВСТАВЛЕНЫ) ==========
+        const SUPABASE_URL = 'https://zmrjxwnibrpsmtbdvxz.supabase.co';
+        const SUPABASE_KEY = 'sb_publishable_WNYMq_PMbRQLOb-ndAhQ2A_UttHeLio';
+        const MY_USER_ID = '66c135c9-0292-4b09-9545-75e33a2af7a1';
+        // =============================================
+
+        const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        const usersListDiv = document.getElementById('usersList');
+        
+        function getAvatarLetter(name) {
+            return name ? name.charAt(0).toUpperCase() : '?';
+        }
+        
+        function renderUsers(users) {
+            if (!users || users.length === 0) {
+                usersListDiv.innerHTML = '<div class="loading">😕 Нет пользователей</div>';
+                return;
+            }
+            
+            usersListDiv.innerHTML = users.map(user => {
+                const isOnline = user.status === 'online';
+                const isMe = user.id === MY_USER_ID;
+                
+                return `
+                    <div class="user-card" data-user-id="${user.id}">
+                        <div class="user-info">
+                            <div class="avatar">${getAvatarLetter(user.username)}</div>
+                            <div>
+                                <div class="username">
+                                    ${user.username}
+                                    ${isMe ? '<span class="current-user-badge">Вы</span>' : ''}
+                                </div>
+                            </div>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <div class="status-badge">
+                                <div class="status-dot"></div>
+                                <span class="${isOnline ? 'status-online' : 'status-offline'}">
+                                    ${isOnline ? '🟢 Онлайн' : '⚫ Офлайн'}
+                                </span>
+                            </div>
+                            ${isMe ? `
+                                <button class="${isOnline ? 'btn-offline' : 'btn-online'}" 
+                                        onclick="changeStatus('${isOnline ? 'offline' : 'online'}')">
+                                    ${isOnline ? '📴 Выключить' : '🟢 Включить'}
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+        
+        async function changeStatus(newStatus) {
+            try {
+                const { error } = await supabaseClient
+                    .from('profiles')
+                    .update({ status: newStatus })
+                    .eq('id', MY_USER_ID);
+                
+                if (error) {
+                    console.error('Ошибка обновления:', error);
+                    alert('Ошибка: ' + error.message);
+                }
+            } catch (err) {
+                console.error('Ошибка:', err);
+            }
+        }
+        
+        async function loadUsers() {
+            try {
+                const { data, error } = await supabaseClient
+                    .from('profiles')
+                    .select('*')
+                    .order('username', { ascending: true });
+                
+                if (error) {
+                    console.error('Ошибка загрузки:', error);
+                    usersListDiv.innerHTML = `<div class="loading">⚠️ Ошибка: ${error.message}</div>`;
+                    return;
+                }
+                
+                renderUsers(data || []);
+            } catch (err) {
+                console.error('Ошибка:', err);
+                usersListDiv.innerHTML = '<div class="loading">❌ Ошибка подключения</div>';
+            }
+        }
+        
+        function setupRealtimeSubscription() {
+            const channel = supabaseClient
+                .channel('profiles-changes')
+                .on('postgres_changes', {
+                    event: '*',
+                    schema: 'public',
+                    table: 'profiles'
+                }, (payload) => {
+                    console.log('Изменение в реальном времени:', payload);
+                    loadUsers();
+                })
+                .subscribe((status) => {
+                    console.log('Realtime статус:', status);
+                    if (status === 'SUBSCRIBED') {
+                        console.log('✅ Подключены к каналу реального времени');
+                    }
+                });
+            
+            return channel;
+        }
+        
+        async function init() {
+            await loadUsers();
+            setupRealtimeSubscription();
+        }
+        
+        window.changeStatus = changeStatus;
+        init();
+        
+        window.addEventListener('beforeunload', async () => {
+            try {
+                await supabaseClient
+                    .from('profiles')
+                    .update({ status: 'offline' })
+                    .eq('id', MY_USER_ID);
+            } catch(e) { }
+        });
+    </script>
+</body>
+</html>
